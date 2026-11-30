@@ -487,12 +487,19 @@ const loadC=(expectGen)=>{try{
 }catch(e){return null;}};
 // 轻量探测 proxy 当前 JSON 的 generated_at（只读版本戳，不取全量），带超时兜底
 async function probePrebuiltGen(){
-  try{
-    const r=await fetch('http://localhost:8899/prebuilt?_t='+Date.now(),{cache:'no-store'});
-    if(!r.ok)return null;
-    const j=await r.json();
-    return j&&j.generated_at||null;
-  }catch(e){return null;}
+  const ts=Date.now();
+  // 静态托管（如 GitHub Pages）应检查同源 JSON；手机上的 localhost 指向手机本身，不能用来探测电脑代理。
+  const urls=location.protocol!=='file:'?['./arisk_data.json?_t='+ts]:[];
+  urls.push('http://localhost:8899/prebuilt?_t='+ts);
+  for(const url of urls){
+    try{
+      const r=await fetch(url,{cache:'no-store'});
+      if(!r.ok)continue;
+      const j=await r.json();
+      if(j&&j.generated_at)return j.generated_at;
+    }catch(e){}
+  }
+  return null;
 }
 let _prebuiltData=null;
 
@@ -1882,7 +1889,7 @@ function apply(d,fromCache,age){
   const dstr=(now.getMonth()+1)+'/'+(now.getDate());
   const ts=$('ts');if(ts)ts.textContent=dstr+' '+tstr;
   const sdot=$('sdot');if(sdot)sdot.className='dot '+(fromCache?'dot-cache':'dot-live');
-  const stxt=$('stxt');if(stxt)stxt.textContent=fromCache?(age>=0?'缓存'+age+'m前':'静态备用'):'实时';
+  const stxt=$('stxt');if(stxt)stxt.textContent=fromCache?(age>=0?'缓存'+age+'m前':'静态备用'):(location.hostname.endsWith('github.io')?'已同步':'实时');
   const pbAge=_prebuiltData?.generated_at?Math.round((Date.now()-new Date(_prebuiltData.generated_at).getTime())/60000):-1;
   const pbNote=pbAge>=0?'  预构建数据生成于'+(pbAge<60?pbAge+'分钟前':Math.round(pbAge/60)+'小时前')+'。':'';
   const cnote=$('cnote');if(cnote)cnote.textContent=(fromCache?'页面缓存（'+age+'分钟前）。':'✓ 已加载。')+pbNote;
@@ -1919,6 +1926,8 @@ async function detectEnv(){
 }
 
 function showEnvBanner(isLive){
+  // GitHub Pages 手机版使用预构建 JSON，不依赖用户手机上的本地代理。
+  if(location.hostname.endsWith('github.io'))return;
   // 移除旧 banner
   document.querySelectorAll('.env-banner').forEach(e=>e.remove());
   if(isLive)return;   // 实时模式不显示 banner
@@ -1965,3 +1974,4 @@ window.addEventListener('load',async ()=>{
   applyRefreshSetting();
 });
 </script></body></html>
+
